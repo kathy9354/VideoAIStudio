@@ -1,0 +1,55 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Runtime configuration containing secrets
+data/config.json
+.env
+.env.*
+
+# Runtime files
+temp/
+logs/
+*.log
+
+# Build output
+build/
+dist/
+*.spec
+
+# Downloaded media
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+
+# yt-dlp temporary files
+*.part
+*.ytdl
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+
+# FFmpeg binaries
+ffmpeg/bin/*.exe
+ffmpeg/*.exe
+ffmpeg/doc/
+ffmpeg/presets/
