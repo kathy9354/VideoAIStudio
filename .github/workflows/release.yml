@@ -1,0 +1,168 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+
+jobs:
+  build:
+    name: Build Windows Application
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Validate Python syntax
+        shell: pwsh
+        run: |
+          python -m py_compile `
+            main.py `
+            config.py `
+            apps_script_api.py `
+            downloader.py `
+            audio_extractor.py `
+            groq_transcriber.py `
+            task_worker.py `
+            ui/main_window.py
+
+      - name: Install FFmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+
+          $ffmpegSource = Get-ChildItem `
+            -Path "$env:ChocolateyInstall\lib" `
+            -Filter "ffmpeg.exe" `
+            -File `
+            -Recurse |
+            Where-Object {
+              $_.FullName -notlike "*\chocolatey\bin\*"
+            } |
+            Sort-Object {
+              $_.FullName.Length
+            } |
+            Select-Object -First 1
+
+          $ffprobeSource = Get-ChildItem `
+            -Path "$env:ChocolateyInstall\lib" `
+            -Filter "ffprobe.exe" `
+            -File `
+            -Recurse |
+            Where-Object {
+              $_.FullName -notlike "*\chocolatey\bin\*"
+            } |
+            Sort-Object {
+              $_.FullName.Length
+            } |
+            Select-Object -First 1
+
+          if (-not $ffmpegSource) {
+            throw "Cannot locate ffmpeg.exe."
+          }
+
+          if (-not $ffprobeSource) {
+            throw "Cannot locate ffprobe.exe."
+          }
+
+          New-Item `
+            -ItemType Directory `
+            -Force `
+            -Path "ffmpeg" |
+            Out-Null
+
+          Copy-Item `
+            $ffmpegSource.FullName `
+            "ffmpeg\ffmpeg.exe" `
+            -Force
+
+          Copy-Item `
+            $ffprobeSource.FullName `
+            "ffmpeg\ffprobe.exe" `
+            -Force
+
+          Get-Item "ffmpeg\ffmpeg.exe"
+          Get-Item "ffmpeg\ffprobe.exe"
+
+      - name: Build with PyInstaller
+        shell: pwsh
+        run: |
+          $arguments = @(
+            "--noconfirm",
+            "--clean",
+            "--windowed",
+            "--onedir",
+            "--name",
+            "VideoAIStudio",
+            "--add-data",
+            "assets;assets",
+            "--add-data",
+            "ffmpeg;ffmpeg",
+            "--collect-all",
+            "customtkinter"
+          )
+
+          if (Test-Path "assets\icon.ico") {
+            $arguments += @(
+              "--icon",
+              "assets\icon.ico"
+            )
+          }
+
+          $arguments += "main.py"
+
+          python -m PyInstaller @arguments
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          New-Item `
+            -ItemType Directory `
+            -Force `
+            -Path "release" |
+            Out-Null
+
+          $archive = `
+            "release\VideoAIStudio-${{ github.ref_name }}-windows.zip"
+
+          Compress-Archive `
+            -Path "dist\VideoAIStudio" `
+            -DestinationPath $archive `
+            -CompressionLevel Optimal `
+            -Force
+
+          if (-not (Test-Path $archive)) {
+            throw "Release archive was not created."
+          }
+
+          Get-Item $archive
+
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "release/*.zip"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.zip
+          generate_release_notes: true
